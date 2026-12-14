@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build the app
+        shell: bash
+        run: |
+          zip=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
+          if [ -n "$zip" ]; then unzip -oq "$zip" -d unpacked; root=unpacked; else root=.; fi
+
+          settings=$(find "$root" -name settings.gradle.kts | head -n 1)
+          if [ -z "$settings" ]; then
+            echo "::error::Project not found. Upload MSG_complete.zip to the repository."
+            exit 1
+          fi
+          cd "$(dirname "$settings")"
+
+          for f in app/build.gradle.kts app/personal.keystore app/src/main/AndroidManifest.xml app/src/main/java/com/jessy/assistant/MainActivity.kt; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing file $f. Delete the loose files and upload MSG_complete.zip."
+              exit 1
+            fi
+          done
+
+          if ! gradle assembleDebug --no-daemon > build.log 2>&1; then
+            cat build.log
+            grep -E -A4 '^e: |What went wrong' build.log | head -n 8 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MSG-apk
+          path: "**/app-debug.apk"
+          if-no-files-found: error
